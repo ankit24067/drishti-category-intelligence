@@ -1,444 +1,316 @@
-# reco — Mirraw AI Analytics Dashboard
+# Drishti — Category Intelligence
 
-Internal analytics dashboard for Mirraw's ethnic wear business. Pulls live data from Google Sheets, caches it to disk, and serves a single-page dashboard with KPI cards, dimension tables, cross-dimension analysis, AI-generated insights, and a prioritized weekly action plan.
+> दृष्टि (Drishti) — Sanskrit for *vision* or *insight*
 
----
-
-## What It Does
-
-- Connects to a Google Sheet containing orders + spends data across 8 categories (Lehenga, Salwar, Islamic, Kids, Men, Saree, Kurti, Jewellery)
-- Processes and caches all data to disk JSON files once per day (scheduled at 8 AM IST)
-- Serves a dark-themed dashboard at `http://localhost:8002`
-- Lets users filter by category and date window, drill into any dimension value, and get AI-generated analysis for any row
-- Generates a rule-based weekly Action Plan for Marketing and Category teams with specific numbers and priority levels
+A CSV-based e-commerce analytics dashboard. Upload your order and spend data as CSV files (or a single Excel workbook), and instantly get KPI cards, dimension tables, cross-dimension pair analysis, AI-generated insights, and a prioritized weekly action plan — all in a single-page web app with no database and no external data connections required.
 
 ---
 
-## Running the Project
+## What Makes It Different
+
+- **No Google Sheets, no OAuth, no credentials** — just CSV or Excel files
+- **Auto-detection** — drop files in, the app reads the filename/sheet name to figure out category and type automatically
+- **Zero persistence** — all data lives in server memory for the session; re-upload when you come back
+- **Free to deploy** — no persistent disk needed; works on Render free tier
+
+---
+
+## Running Locally
 
 ```bash
-# 1. Activate virtual environment
-venv\Scripts\activate          # Windows
+# 1. Create and activate virtual environment
+python -m venv venv
+venv\Scripts\activate        # Windows
+source venv/bin/activate     # Mac/Linux
 
-# 2. Start the server
-uvicorn app.main:app --reload --port 8002
+# 2. Install dependencies
+pip install -r requirements.txt
 
-# 3. Populate the cache (required on first run or after data changes)
-# Visit in browser:
-http://localhost:8002/api/cache/refresh
+# 3. Create .env file
+cp .env.example .env
+# Then fill in your SambaNova API keys
 
-# 4. Generate AI insights (optional, run after cache refresh)
-http://localhost:8002/api/ai/refresh
+# 4. Start the server
+uvicorn app.main:app --reload --port 8003
 
-# 5. Open the dashboard
-http://localhost:8002
+# 5. Open in browser
+http://localhost:8003
 ```
 
 ---
 
-## Environment Variables (`.env`)
+## Environment Variables
+
+Copy `.env.example` to `.env` and fill in:
 
 ```
-GOOGLE_SHEET_ID=...
-GOOGLE_OAUTH_CREDS_PATH=credentials/credentials.json
-
-SAMBA_API_KEY_1=...
-SAMBA_API_KEY_2=...
-SAMBA_API_KEY_3=...
-SAMBA_API_KEY_4=...
-SAMBA_API_KEY_5=...
+SAMBA_API_KEY_1=your_key_here
+SAMBA_API_KEY_2=your_key_here
+SAMBA_API_KEY_3=your_key_here
+SAMBA_API_KEY_4=your_key_here
+SAMBA_API_KEY_5=your_key_here
 SAMBA_MODEL=Meta-Llama-3.3-70B-Instruct
 SAMBA_URL=https://api.sambanova.ai/v1/chat/completions
-
-CACHE_DIR=data
-REFRESH_HOUR=8
-REFRESH_MINUTE=0
 ```
 
----
-
-## Google Sheets Structure
-
-The sheet has **16 tabs** — 2 per category (orders + spends):
-
-| Category | Orders Tab | Spends Tab |
-|---|---|---|
-| Lehenga | Overall_Lehenga_Data | Lehenga_Spends_Data |
-| Salwar | Overall_Salwar_Data | Salwar_Spends_Data |
-| Islamic | Overall_Islamic_Data | Islamic_Spends_Data |
-| Kids | Overall_Kids_Data | Kids_Spends_Data |
-| Men | Overall_Men_Data | Men_Spends_Data |
-| Saree | Overall_Saree_Data | Saree_Spends_Data |
-| Kurti | Overall_Kurti_Data | Kurti_Spends_Data |
-| Jewellery | Overall_Jewellery_Data | Jewellery_Spends_Data |
-
-### Orders Tab Columns
-`order_date`, `revenue`, `payout`, `sell_count`, `country`, `vendor_name`, `subcategory`, `app_source`, `utm_source`
-
-### Spends Tab Columns
-`order_date`, `total_spends`, `google_spend`, `fb_spend`
-
----
-
-## Authentication (Google OAuth)
-
-Uses OAuth 2.0 with a `credentials.json` file (downloaded from Google Cloud Console). On first run, it prints an auth URL to the terminal, you paste it in a browser, log in, then paste the redirect URL back into the terminal. The token is saved to `credentials/token.pickle` and auto-refreshed from then on.
-
-`OAUTHLIB_INSECURE_TRANSPORT=1` is set in `config.py` to allow HTTP in development.
+The app rotates through all 5 keys automatically on rate-limit (HTTP 429). AI features degrade gracefully if all keys are exhausted — they never crash the dashboard.
 
 ---
 
 ## Project Structure
 
 ```
-reco/
+drishti-category-intelligence/
 ├── app/
-│   ├── main.py                        ← FastAPI app, all routes
-│   ├── config.py                      ← Settings from .env
+│   ├── main.py                        ← FastAPI app + all routes
+│   ├── config.py                      ← Settings loaded from .env
 │   ├── templates/
-│   │   └── dashboard.html             ← Single-page dashboard (HTML + inline JS)
+│   │   └── dashboard.html             ← Single-page app (5 tabs)
 │   ├── static/
-│   │   ├── css/dashboard.css          ← Dark theme styles
-│   │   ├── js/dashboard.js            ← All frontend JavaScript
-│   │   └── favicon.ico
+│   │   ├── css/dashboard.css          ← Light/dark theme styles
+│   │   └── js/dashboard.js            ← All frontend JavaScript
 │   ├── services/
-│   │   ├── google_sheets_service.py   ← OAuth + data fetching from all 16 tabs
-│   │   ├── cache_service.py           ← Disk cache management, in-memory DFs
-│   │   ├── scheduler_service.py       ← APScheduler daily 8 AM refresh
+│   │   ├── upload_service.py          ← Filename detection + CSV/Excel processing
+│   │   ├── session_service.py         ← In-memory DataFrame storage per session
 │   │   ├── processor_service.py       ← Column normalization, margin, UTM cleaning
-│   │   ├── analytics_service.py       ← KPI aggregation, pct_change, classify
-│   │   ├── window_service.py          ← CY/PY window slicing
-│   │   ├── dimension_service.py       ← Per-dimension analysis (top 50)
-│   │   ├── cross_dimension_service.py ← Cross-dim pair analysis + classification
+│   │   ├── window_service.py          ← CY/PY date window slicing
+│   │   ├── analytics_service.py       ← KPI aggregation, pct_change, classify_performance
+│   │   ├── dimension_service.py       ← Per-dimension analysis, top 50 rows
+│   │   ├── cross_dimension_service.py ← Cross-dimension pair analysis
 │   │   ├── drilldown_service.py       ← Row drilldown breakdown
-│   │   ├── insight_service.py         ← Rule-based insight generation
-│   │   ├── chart_service.py           ← Plotly chart data generation
-│   │   ├── action_service.py          ← Rule-based weekly action plan
+│   │   ├── chart_service.py           ← Plotly chart generation (trend, bar, donut)
+│   │   ├── action_service.py          ← Rule-based weekly action plan (AI fallback)
 │   │   └── ai_service.py              ← SambaNova LLM calls with key rotation
 │   └── utils/
-│       ├── json_encoder.py            ← numpy type conversion for JSON serialization
-│       └── constants.py               ← CATEGORY_TABS, WINDOWS, UTM_CANONICAL, etc.
-├── data/                              ← Disk cache (JSON files, gitignored)
-├── cache/
-│   └── ai/                           ← AI-generated insight JSON files
-├── credentials/
-│   ├── credentials.json              ← Google OAuth app credentials (gitignored)
-│   └── token.pickle                  ← OAuth token (auto-generated, gitignored)
-├── venv/
-├── .env
+│       ├── json_encoder.py            ← numpy → JSON type conversion
+│       └── constants.py               ← CATEGORY_KEYWORDS, UTM_CANONICAL, WINDOWS
+├── .env                               ← Your API keys (gitignored)
+├── .env.example                       ← Template
+├── .gitignore
 ├── requirements.txt
-├── CLAUDE.md
-└── PLAN.md
+└── README.md
 ```
+
+---
+
+## How Data Gets In
+
+### Option A — Multiple CSV Files
+
+Export each sheet from your spreadsheet tool as CSV, select all files at once in the upload zone. The app reads each **filename** to detect category and type:
+
+| Filename | Detected As |
+|---|---|
+| `Overall_Lehenga_Data.csv` | Lehenga — Orders |
+| `Lehenga_Spends_Data.csv` | Lehenga — Spends |
+| `my_salwar_orders_jan25.csv` | Salwar — Orders |
+| `KURTI_SPENDS.csv` | Kurti — Spends |
+
+**Category keywords (case-insensitive):** `lehenga`, `salwar`, `islamic`, `kids`, `men`, `saree`, `kurti`, `jewellery`
+**Type keywords:** filename contains `spend` → Spends · contains `overall` or `order` → Orders
+
+Files that can't be detected show a yellow **Unknown** row — the user assigns category + type via dropdowns in the confirmation table before processing.
+
+### Option B — Single Excel Workbook
+
+Upload one `.xlsx` file where each sheet tab is named like a category file (e.g. `Overall_Lehenga_Data`, `Lehenga_Spends_Data`). The app reads each **sheet name** using the same keyword rules.
+
+---
+
+## Required CSV Columns
+
+### Orders file
+
+| Column | Notes |
+|---|---|
+| `order_date` | Any standard date format — parsed with `pd.to_datetime(errors='coerce')` |
+| `revenue` | Numeric — coerced, NaN → 0 |
+| `payout` | Numeric — margin = revenue − payout |
+| `sell_count` | Units sold |
+| `country` | Blank/null → "Unknown" |
+| `vendor_name` | Blank/null → "Unknown" |
+| `subcategory` | Blank/null → "Unknown" |
+| `app_source` | iOS / Android / Web etc. Blank/null → "Unknown" |
+| `utm_source` | Canonicalized (see UTM rules). Blank/null → "Unknown" |
+
+Column names are normalized on load — stripped, lowercased, spaces → underscores. `"Order Date"`, `"order date"`, and `"ORDER_DATE"` all work.
+
+### Spends file (optional)
+
+| Column | Notes |
+|---|---|
+| `order_date` | Date |
+| `total_spends` | Total ad spend for that day |
+| `google_spend` | Optional — defaults to 0 if column is missing |
+| `fb_spend` | Optional — defaults to 0 if column is missing |
+
+If no spends file is uploaded, ROAS and spend KPIs show N/A — no errors thrown.
 
 ---
 
 ## Data Flow
 
 ```
-Google Sheets (16 tabs)
-        ↓  [/api/cache/refresh or 8 AM scheduler]
-GoogleSheetsService.fetch_all_categories()
-        ↓
-DataProcessorService.process_all()
-   — normalize column names (strip, lowercase, spaces→underscores)
-   — parse order_date
-   — coerce revenue/payout/sell_count to numeric
-   — compute margin = revenue − payout
-   — compute asp = revenue / sell_count
-   — canonicalize utm_source values
-   — replace blank/null dimension values with "Unknown"
-        ↓
-CacheService.refresh_cache()
-   — stores combined orders + spends in class-level memory (_orders, _spends)
-   — stores per-category DFs in _orders_by_cat, _spends_by_cat
-   — writes 14 JSON cache files to data/ folder
-        ↓
-API endpoints read from JSON cache (fast, no recomputation)
-   — category="all" → read JSON file
-   — category="lehenga" → compute on-demand from in-memory DFs
-```
-
----
-
-## Cache Files (data/ folder)
-
-| File | Contents |
-|---|---|
-| `summary.json` | Overall KPIs for all 5 windows |
-| `country.json` | Country dimension analysis for all 5 windows |
-| `vendor.json` | Vendor dimension analysis for all 5 windows |
-| `subcategory.json` | Subcategory dimension analysis for all 5 windows |
-| `app_source.json` | App source dimension analysis for all 5 windows |
-| `utm_source.json` | UTM source dimension analysis for all 5 windows |
-| `insights.json` | Rule-based insight text for all 5 windows |
-| `charts.json` | Plotly chart data for all 5 windows × 6 chart types |
-| `category_snapshot.json` | Per-category CY/PY revenue + growth for all windows |
-| `cross_country_vendor.json` | Country × Vendor pairs for all 5 windows |
-| `cross_country_subcategory.json` | Country × Subcategory pairs |
-| `cross_country_app.json` | Country × App Source pairs |
-| `cross_country_utm.json` | Country × UTM Source pairs |
-| `cross_vendor_subcategory.json` | Vendor × Subcategory pairs |
-| `cross_app_utm.json` | App Source × UTM Source pairs |
-
-AI insight files are stored separately in `cache/ai/` keyed by `{level}_{category}.json`.
-
----
-
-## Date Windows
-
-5 windows supported across all endpoints:
-
-| Key | Logic |
-|---|---|
-| `yesterday` | Last 1 day in the data vs same day 365 days ago |
-| `last_7_days` | Last 7 days vs same 7 days 365 days ago |
-| `last_15_days` | Last 15 days vs same period 365 days ago |
-| `last_30_days` | Last 30 days vs same period 365 days ago |
-| `wow_7_days` | Last 7 days vs the 7 days before that (week-over-week) |
-
-CY = current year window. PY = same window shifted back 365 days.
-
----
-
-## Calculation Formulas
-
-### Derived Columns (computed on upload)
-```
-margin     = revenue - payout
-asp        = revenue / sell_count     (0 if sell_count == 0)
-margin_pct = (margin / revenue) * 100 (0 if revenue == 0)
-```
-
-### KPI Aggregation (per window)
-```
-revenue_cy  = SUM(revenue)     over CY window
-orders_cy   = SUM(sell_count)  over CY window
-margin_cy   = SUM(margin)      over CY window
-asp_cy      = revenue_cy / orders_cy
-spend_cy    = SUM(total_spends) from spends table over CY date range
-roas_cy     = revenue_cy / spend_cy  (0 if spend == 0)
-```
-
-### Growth % (pct_change)
-```
-pct_change(cy, py):
-    if py == 0: return None  → displayed as N/A
-    return round(((cy - py) / py) * 100, 1)
-```
-
-### Performance Classification
-```
-classify_performance(growth_pct):
-    if growth is None or NaN:  return "new"            # PY = 0, no history
-    if growth > 10:            return "top_performer"
-    if growth > 5:             return "stable"
-    if growth >= 0:            return "underperforming"
-    return "worst_performing"
-```
-
-### Dimension Analysis (per grouping column)
-```
-1. Group CY orders by dimension → revenue_cy, sell_count_cy, margin_cy
-2. Group PY orders by dimension → revenue_py, sell_count_py, margin_py
-3. Outer join (catches new entries where py = 0) → fillna(0)
-4. Compute growth_pct, margin_pct, asp, performance for each row
-5. Sort by revenue_cy descending → return top 50
-```
-
-### Cross-Dimension Analysis
-Same as single dimension but grouped by `[dim1, dim2]` pair. Uses left join (only CY rows, PY filled with 0 for new pairs). Returns up to 10,000 pairs.
-
-### ROAS
-```
-roas = revenue / total_spends   (0 if spends == 0)
+User selects files (CSV or Excel)
+           ↓
+POST /api/detect or /api/detect-workbook
+  → keyword match on filename/sheet name → detection preview shown
+           ↓
+User confirms table → clicks Analyse
+           ↓
+POST /api/upload or /api/upload-workbook
+  → processor_service: normalize columns, parse dates,
+    compute margin + asp, canonicalize UTM, replace invalid values
+  → SessionService.store() — all DataFrames held in class-level memory
+           ↓
+GET /api/summary, /api/dimension/{dim}, /api/cross/{pair}, etc.
+  → SessionService.get_for_category(category) returns (orders_df, spends_df)
+  → window_service slices CY and PY ranges
+  → analytics / dimension / cross_dimension services compute rows
+  → convert_numpy() serializes to JSON
+           ↓
+Frontend JS renders tables, charts, and badges
+           ↓
+User clicks a row → GET /api/drilldown-ai or /api/cross-drilldown
+  → real-time LLM call (~3–5 seconds) → AI panel rendered
 ```
 
 ---
 
 ## API Endpoints
 
-### Core
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/` | Dashboard HTML |
-| GET | `/api/health` | Health check |
-| GET | `/api/cache/refresh` | Pull from Google Sheets, recompute + save all cache files |
-| GET | `/api/ai/refresh` | Generate AI insights for all categories × all levels |
+### Frontend
 
-### Dashboard KPIs
-| Method | Endpoint | Params |
+| Method | Path | Description |
 |---|---|---|
-| GET | `/api/dashboard/summary` | `category` |
-| GET | `/api/dashboard/country` | `window`, `category` |
-| GET | `/api/dashboard/vendor` | `window`, `category` |
-| GET | `/api/dashboard/subcategory` | `window`, `category` |
-| GET | `/api/dashboard/app-source` | `window`, `category` |
-| GET | `/api/dashboard/utm-source` | `window`, `category` |
-| GET | `/api/dashboard/insights` | `window` |
-| GET | `/api/category-snapshot` | `window` |
+| `GET` | `/` | Serves dashboard HTML |
+
+### Health
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/health` | Returns `{"status": "healthy"}` |
+
+### Upload
+
+| Method | Path | Body | Description |
+|---|---|---|---|
+| `POST` | `/api/detect` | `files[]` (multipart) | Preview detection for CSV files — returns `[{filename, category, type, status}]` without storing anything |
+| `POST` | `/api/detect-workbook` | `file` (multipart, .xlsx) | Preview sheet detection for an Excel workbook — same return shape |
+| `POST` | `/api/upload` | `files[]` + `metadata` (JSON) | Process CSVs and store in session. `metadata` = `[{filename, category, type}]` confirmed by user |
+| `POST` | `/api/upload-workbook` | `file` + optional `metadata` (JSON) | Process Excel workbook and store in session |
+
+### Session
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/session/info` | Returns `{loaded, dataset_count, categories[], orders_rows}` |
+
+### KPIs
+
+| Method | Path | Params | Description |
+|---|---|---|---|
+| `GET` | `/api/summary` | `category=all` | Overall KPIs for all 4 windows — revenue, orders, margin, ASP, spends, ROAS with CY, PY, and growth % for each |
+
+### Dimension Analysis
+
+| Method | Path | Params | Description |
+|---|---|---|---|
+| `GET` | `/api/dimension/{dim}` | `window=last_7_days`, `category=all` | Dimension table rows. `{dim}` accepts: `country` · `vendor` · `subcategory` · `app-source` · `utm-source` |
 
 ### Charts
-| Endpoint | Returns |
-|---|---|
-| `/api/charts/revenue` | Daily revenue CY + PY Plotly line chart data |
-| `/api/charts/margin` | Daily margin CY + PY line chart data |
-| `/api/charts/country` | Top 10 country bar chart data |
-| `/api/charts/vendor` | Top 10 vendor bar chart data |
-| `/api/charts/app-source` | App source bar chart data |
-| `/api/charts/utm-source` | UTM source bar chart data |
+
+| Method | Path | Params | Description |
+|---|---|---|---|
+| `GET` | `/api/charts/revenue` | `window`, `category`, `theme=light` | Daily revenue CY vs PY line chart (Plotly JSON) |
+| `GET` | `/api/charts/margin` | `window`, `category`, `theme=light` | Daily margin CY vs PY line chart |
+| `GET` | `/api/charts/country` | `window`, `category`, `theme=light` | Top 10 countries horizontal bar chart |
+| `GET` | `/api/charts/vendor` | `window`, `category`, `theme=light` | Top 10 vendors horizontal bar chart |
+| `GET` | `/api/charts/app-source` | `window`, `category`, `theme=light` | App source donut chart |
+| `GET` | `/api/charts/utm-source` | `window`, `category`, `theme=light` | UTM source bar chart |
+
+### Category Health
+
+| Method | Path | Params | Description |
+|---|---|---|---|
+| `GET` | `/api/category-snapshot` | `window=last_7_days` | Per-category `{revenue_cy, revenue_py, growth_pct, status}` for every uploaded category + summary counts |
 
 ### Cross Dimension
-| Endpoint | Pair |
+
+| Method | Path | Params | Description |
+|---|---|---|---|
+| `GET` | `/api/cross/{pair}` | `window=last_7_days`, `category=all` | All pairs for a combination. `{pair}` accepts: `country-vendor` · `country-subcategory` · `country-app` · `country-utm` · `vendor-subcategory` · `app-utm` |
+
+### Drilldown
+
+| Method | Path | Params | Description |
+|---|---|---|---|
+| `GET` | `/api/drilldown` | `dimension`, `value`, `window=last_7_days` | Breakdown data for a specific dimension value (no AI) |
+| `GET` | `/api/drilldown-ai` | `dimension`, `value`, `window=last_7_days` | Same breakdown + real-time LLM insight: `{insights[], root_cause[], recommendations[]}` |
+| `GET` | `/api/cross-drilldown` | `pair`, `value1`, `value2`, `window=last_7_days` | Metrics + real-time LLM insight for a specific dim1 × dim2 pair |
+
+### AI
+
+| Method | Path | Params | Description |
+|---|---|---|---|
+| `GET` | `/api/ai/overview` | `category=all` | LLM overview summary for the selected category |
+| `GET` | `/api/ai/dimension/{level}` | `category=all` | LLM narrative for a dimension level. `{level}` accepts: `country` · `vendor` · `subcategory` · `app_source` · `utm_source` · `cross_country_vendor` · `cross_country_subcategory` · `cross_country_app` · `cross_country_utm` · `cross_vendor_subcategory` · `cross_app_utm` |
+
+### Action Plan
+
+| Method | Path | Params | Description |
+|---|---|---|---|
+| `GET` | `/api/actions` | `category=all` | AI-generated `{priority_actions[], dimension_recs[], watch_out[], meta}`. Falls back to rule-based if AI is unavailable |
+
+---
+
+## Date Windows
+
+| Key | Logic |
 |---|---|
-| `/api/cross/country-vendor` | Country × Vendor |
-| `/api/cross/country-subcategory` | Country × Subcategory |
-| `/api/cross/country-app` | Country × App Source |
-| `/api/cross/country-utm` | Country × UTM Source |
-| `/api/cross/vendor-subcategory` | Vendor × Subcategory |
-| `/api/cross/app-utm` | App Source × UTM Source |
+| `yesterday` | Last 1 day vs same day 365 days ago |
+| `last_7_days` | Last 7 days vs same 7 days 365 days ago |
+| `last_15_days` | Last 15 days vs same period 365 days ago |
+| `last_30_days` | Last 30 days vs same period 365 days ago |
 
-### Drilldown & AI
-| Endpoint | Description |
-|---|---|
-| `/api/drilldown?dimension=&value=&window=` | Breakdown for a specific dimension value |
-| `/api/generic-cross-drilldown` | AI drilldown for a specific dim1×dim2 pair |
-| `/api/generic-cross-values` | Get unique values for filter dropdowns |
-| `/api/ai/overview?category=` | Load cached AI overview |
-| `/api/ai/{level}?category=` | Load cached AI for a dimension level |
-| `/api/actions?category=` | Rule-based action plan (with AI fallback) |
-
-All endpoints that take `category` accept: `all`, `lehenga`, `salwar`, `islamic`, `kids`, `men`, `saree`, `kurti`, `jewellery`.
+CY window ends at `max(order_date)` in the dataset. PY = same range shifted back 365 days.
 
 ---
 
-## Dashboard — UI Structure
+## Key Calculations
 
-### Header (persistent)
-- App name: **Mirraw AI Dashboard**
-- Category dropdown: All / Lehenga / Salwar / Islamic / Kids / Men / Saree / Kurti / Jewellery
-- Window pills: Yesterday / Last 7 Days / Last 15 Days / Last 30 Days / WoW
+```python
+# Computed on upload
+margin = revenue - payout
+asp    = revenue / sell_count   # 0 if sell_count == 0
 
-### Overview Section
-1. **6 KPI Cards** — Revenue, Orders, Margin, ASP, Spends, ROAS. Each shows CY value, PY value, growth % (green if ≥0, red if <0)
-2. **Category Health Strip** — one card per category showing CY revenue + growth direction. Summary: "X growing · Y dropping · Z flat"
-3. **6 Charts** — Revenue trend, Margin trend, Country bar, Vendor bar, App Source bar, UTM Source bar
-4. **AI Overview Card** — LLM-generated 3–4 bullet summary
+# Growth %
+def pct_change(cy, py):
+    if py == 0: return None     # → displayed as N/A, badge = ✦ New
+    return round(((cy - py) / py) * 100, 1)
 
-### Single Dimension Section
-5 sub-tabs: Country / Vendor / Subcategory / App Source / UTM Source
+# Performance badge
+def classify_performance(growth):
+    if growth is None or math.isnan(growth): return "new"            # indigo  ✦ New
+    if growth > 10:   return "top_performer"                         # gold    Top Performer
+    if growth > 5:    return "stable"                                # green   Stable
+    if growth >= 0:   return "underperforming"                       # amber   Underperforming
+    return "worst_performing"                                         # red     Worst Performing
 
-Each sub-tab:
-- Summary stat bar (N active, % growing, % dropping)
-- **Sortable table**: dimension value, Revenue CY, Revenue PY, Growth %, Orders, Margin %, ASP, **Status badge**
-- **Drilldown panel** (click any row): vendor split, country split, AI insight (3 bullets each for what/why/recommendation)
-- **AI Narrative Card** at bottom
+# ROAS
+roas = revenue / total_spends   # 0 if spends == 0
 
-### Cross Dimension Section
-6 combination tabs. Each has:
-- **Filter row**: Dropdown 1 (Dim1 values) + Dropdown 2 (Dim2 values) + Reset button + row count label
-- **Table**: dim1, dim2, Revenue CY, Revenue PY, Growth %, Units, Margin %, Status badge
-- **Drilldown panel**: 6 metric chips + real-time AI insight
-- **AI Narrative Card**
+# Margin %
+margin_pct = (margin / revenue) * 100   # 0 if revenue == 0
+```
 
-### Action Plan Section
-Two columns: **Marketing Actions** + **Category Actions**
-
-Each action card shows:
-- Priority badge: **P1** (red) / **P2** (amber) / **P3** (green)
-- Action title (imperative, specific)
-- Rationale (which numbers triggered this)
-- Target (what to do exactly)
-- Horizon (This Week / This Month / Next 2 Weeks)
-- Tag (Budget Timing / Geo Targeting / Vendor Relations / etc.)
-
----
-
-## Action Plan — Rule Logic Summary
-
-### Marketing Actions (from `action_service.py`)
-
-**Momentum rules** (comparing 7-day vs 30-day growth):
-- 7-day growth > 30-day + 10pts → P1: "Increase weekly ad spend 10–15%"
-- 7-day growth < 30-day − 10pts → P1: "Hold spend flat this week"
-- 7-day margin < 30-day margin − 5pts → P1: "Investigate margin drop"
-- Revenue growing but margin <50% → P2: "Review discount/coupon usage"
-
-**Channel rules** (UTM + App Source):
-- Top UTM channel growing >10% → P1: "Scale {channel} budget 15–20%"
-- Top UTM channel declining → P2: "Refresh creatives, A/B test audiences"
-- Any UTM declining >15% for 30 days → P2: "Reduce or pause {channel}"
-- New UTM channel (no PY) with revenue >₹500 → P3: "Set baseline for {channel}"
-- Fastest App Source growing >20% with rev >₹1000 → P1: "Prioritise {platform} campaigns"
-
-**Geo rules** (Country):
-- Country growing >20% over 30 days → P1: "Increase geo budget for {country}"
-- Top country holds >50% of revenue → P2: "Diversify geo mix"
-- Country declining >10% for 30 days with rev >₹2000 → P2: "Review {country} campaigns"
-- Country 7-day growth surges >20pts above 30-day baseline → P1: "Capture momentum in {country}"
-
-### Category Actions (from `action_service.py`)
-
-**Subcategory rules**:
-- Top revenue subcategory → P1: "Ensure {subcat} inventory stocked"
-- Subcategory growing >30% YoY → P1: "Expand {subcat} catalog (5–10 new SKUs)"
-- Subcategory declining >15% with rev >₹500 → P2: "Review pricing for {subcat}"
-- Margin leader ≠ Revenue leader → P2: "Feature {margin-leader} more prominently"
-- Subcategory 7-day spike >25pts above 30-day → P3: "Watch {subcat} stock levels daily"
-
-**Vendor rules**:
-- Top revenue vendor → P1: "Secure priority supply from {vendor}"
-- Vendor growing >50% YoY → P1: "Increase order volume 25% from {vendor}"
-- Vendor declining >20% with rev >₹1000 → P2: "Schedule review with {vendor}"
-- Top vendor holds >40% of revenue → P2: "Reduce supply dependency"
-- New vendor (no PY) with rev >₹500 → P3: "Evaluate {vendor} for long-term listing"
-
-**Country × Subcategory rules**:
-- Growing combo (>25%) with rev >₹500 → P1: "Expand {subcat} catalog for {country} buyers"
-- Highest-margin combo → P2: "Push {subcat} in {country} harder"
-- Declining combo (was strong PY) → P2: "Investigate {subcat} decline in {country}"
-
-**Vendor × Subcategory rules**:
-- Best growing combo (>20%) → P2: "Source more {subcat} from {vendor}"
-- Worst declining combo (was valuable PY) → P3: "Review {vendor}'s {subcat} line"
-
-All actions cite a specific ₹ number, %, or unit count from the data. No generic advice.
-
----
-
-## AI Service
-
-**Provider:** SambaNova (`https://api.sambanova.ai/v1/chat/completions`)
-**Model:** `Meta-Llama-3.3-70B-Instruct`
-
-**Key rotation:** 5 keys in pool (`SAMBA_API_KEY_1` through `SAMBA_API_KEY_5`). On HTTP 429, automatically rotates to the next key.
-
-**AI call types:**
-
-| Function | When | Output |
-|---|---|---|
-| `generate_overview_ai()` | `/api/ai/refresh` | Overview bullets per category |
-| `generate_dimension_ai()` | `/api/ai/refresh` | Narrative per dimension level per category |
-| `generate_actions_ai()` | `/api/ai/refresh` | AI-powered action plan per category |
-| `generate_drilldown_ai()` | On row click (real-time) | insights[], root_cause[], recommendations[] for that pair |
-
-Pre-generated AI (overview, dimension, actions) is cached to `cache/ai/` as JSON and served on subsequent requests without re-calling the LLM. Drilldown AI is always real-time (~3–5 seconds).
-
----
-
-## Scheduler
-
-`APScheduler` runs inside the FastAPI process. Configured in `scheduler_service.py`.
-
-- **Trigger:** Daily at `REFRESH_HOUR:REFRESH_MINUTE` (default 8:00 AM)
-- **Job:** Calls `CacheService.refresh_cache()` — pulls from Google Sheets, recomputes all 14 cache files
-- Starts automatically when the server starts via `lifespan` context manager in `main.py`
+The `new` badge checks `math.isnan()` in addition to `is None` because pandas stores Python `None` returned from a lambda as `np.nan` in a Series — a plain `is None` check misses it.
 
 ---
 
 ## UTM Canonicalization
 
-Messy UTM source values are cleaned to a standard set:
+Messy UTM values are cleaned on upload:
 
 ```
 "Facebook", "fb", "facebook ads", "fb ads"  →  "facebook"
@@ -450,62 +322,27 @@ Messy UTM source values are cleaned to a standard set:
 "order_mailer"                               →  "order_mailer"
 ```
 
-Defined in `utils/constants.py` as `UTM_CANONICAL` dict. Applied in `processor_service.py` during data loading.
+Any value not in the map is kept as-is (lowercased + stripped).
 
 ---
 
-## Invalid Dimension Values
+## Deployment — Render Free Tier
 
-The following values are replaced with `"Unknown"` across all dimension columns (country, vendor_name, subcategory, utm_source, app_source):
+1. Push repo to GitHub (`.env` is gitignored — never committed)
+2. Create a **Web Service** on Render, connect the repo
+3. **Build command:** `pip install -r requirements.txt`
+4. **Start command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+5. Add all 7 `SAMBA_*` env vars in the Render dashboard
+6. Deploy
 
-```
-"", "nan", "none", "null", "n/a", "na", "nat", "0"
-```
-
-Rows are never dropped — they're kept as "Unknown" so they still contribute to revenue totals.
-
----
-
-## Performance Classification — Badge Colours
-
-| Performance | Threshold | Background | Text | Label |
-|---|---|---|---|---|
-| top_performer | growth > 10% | `rgba(234,179,8,0.15)` | `#ca8a04` | Top Performer |
-| stable | growth > 5% | `rgba(34,197,94,0.15)` | `#16a34a` | Stable |
-| underperforming | growth ≥ 0% | `rgba(245,158,11,0.15)` | `#d97706` | Underperforming |
-| worst_performing | growth < 0% | `rgba(239,68,68,0.15)` | `#dc2626` | Worst Performing |
-| new | PY = 0 (None/NaN) | `rgba(99,102,241,0.15)` | `#818cf8` | ✦ New |
-
-The `new` badge uses `math.isnan()` check alongside `is None` because pandas stores `None` from a lambda as `np.nan` in a Series — a plain `is None` check misses it.
+No database. No persistent disk. No Google credentials. The free tier's cold-start delay (~30–60s after idle) is fine since users upload their own data each session anyway.
 
 ---
 
-## CSS Theme
+## Notes
 
-Dark gradient background. Global styles injected via `st.markdown` equivalent in each page.
-
-Key design tokens:
-```css
---bg-primary:   #0f172a  (page background)
---bg-card:      #1e293b  (card background)
---bg-card-2:    #334155  (nested card)
---text-primary: #f1f5f9
---text-muted:   #94a3b8
---indigo:       #6366f1
---border:       rgba(255,255,255,0.08)
-```
-
-Insight boxes use a blue left border (`.insight-box`). Metric cards use Streamlit's `[data-testid="metric-container"]` selector equivalent.
-
----
-
-## Known Behaviours & Gotchas
-
-1. **Cache must be populated before the dashboard works.** Cold server → run `/api/cache/refresh` first.
-2. **In-memory DFs (`_orders`, `_spends`) are lost on server restart.** Category-specific filtering (anything other than "all") will fail until cache is refreshed again.
-3. **OAuth is interactive on first run.** Requires a human to paste the auth URL and redirect URL in the terminal. Not deployable on a headless server without prior token.pickle.
-4. **`df_master` skips first 2 rows** to drop early dates with missing spends/views data.
-5. **`np.nan` ≠ `None` in Python.** The `classify_performance` function checks `math.isnan()` in addition to `is None` — see cross_dimension_service.py fix.
-6. **Cross-dim live API uses `top_n=10000`** (effectively unlimited). Cached cross-dim uses `top_n=20` for AI efficiency.
-7. **AI drilldown is real-time** (not cached). Expect 3–5 second delay per click.
-8. **Stale `.pyc` bytecode** can cause Streamlit/Python to run old code after edits. Delete `__pycache__/` if changes don't take effect after restart.
+- Session data is lost on server restart — users re-upload. This is by design for a zero-persistence architecture.
+- Only uploaded categories appear in the category filter dropdown — if you only upload Lehenga + Saree, only those two appear.
+- Spends CSV is optional. Without it, ROAS and spend KPIs show N/A across all windows.
+- Charts support a `theme` query param (`light` / `dark`) so the frontend can match the user's active theme toggle.
+- The standalone `.html` file in the repo root is a bundled snapshot of the frontend for easy sharing/demo — it's not the live app.
