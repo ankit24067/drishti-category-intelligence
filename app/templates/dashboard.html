@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drishti — Category Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/dashboard.css" />
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+</head>
+<body>
+
+<!-- ── Header ── -->
+<header class="header">
+  <div class="logo">
+    <div class="logo-icon">द</div>
+    <div>
+      <div class="logo-text">Drishti</div>
+      <div class="logo-sub">Category Intelligence</div>
+    </div>
+  </div>
+
+  <nav class="nav-tabs">
+    <button class="nav-tab active" id="tab-upload"    onclick="showTab('upload')">Upload</button>
+    <button class="nav-tab" id="tab-overview"   onclick="showTab('overview')"   disabled>Overview</button>
+    <button class="nav-tab" id="tab-dimension"  onclick="showTab('dimension')"  disabled>Single Dimension</button>
+    <button class="nav-tab" id="tab-cross"      onclick="showTab('cross')"      disabled>Cross Dimension</button>
+    <button class="nav-tab" id="tab-action"     onclick="showTab('action')"     disabled>Action Plan</button>
+  </nav>
+
+  <div class="header-right">
+    <div class="session-info" id="sessionInfo">session · no data</div>
+    <button class="dark-toggle" id="darkBtn" onclick="toggleDark(); localStorage.setItem('drishti-dark', state.dark)">🌙 Dark</button>
+  </div>
+</header>
+
+<!-- ── Global Controls (hidden on upload tab) ── -->
+<div class="global-controls" id="globalControls" style="display:none">
+  <div class="window-pills">
+    <button class="pill active" data-window="yesterday"    onclick="onWindowChange('yesterday')">Yesterday</button>
+    <button class="pill"        data-window="last_7_days"  onclick="onWindowChange('last_7_days')">Last 7 Days</button>
+    <button class="pill"        data-window="last_15_days" onclick="onWindowChange('last_15_days')">Last 15 Days</button>
+    <button class="pill"        data-window="last_30_days" onclick="onWindowChange('last_30_days')">Last 30 Days</button>
+    <button class="pill"        data-window="wow_7_days"   onclick="onWindowChange('wow_7_days')">WoW (7-day)</button>
+  </div>
+  <select class="category-select" id="categorySelect" onchange="onCategoryChange(this.value)">
+    <option value="all">All Categories</option>
+  </select>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     TAB 1 — UPLOAD
+══════════════════════════════════════════════════════ -->
+<div class="page active" id="page-upload">
+  <div class="up-wrap">
+    <h1 class="up-title">Upload your category workbook</h1>
+    <p class="up-sub">Download your Google Sheet as one Excel workbook (File → Download → Microsoft Excel .xlsx). Drishti reads every tab, detects the category and type from each tab name, and combines everything automatically — no Python, no manual merging.</p>
+
+    <div id="dropzone" class="dropzone">
+      <div class="dropzone-icon">⤓</div>
+      <div class="dz-title">Drag &amp; drop your Excel workbook</div>
+      <div class="dz-sub">One file with all your tabs — <code>.xlsx</code> only</div>
+      <button class="btn btn-primary" onclick="event.stopPropagation(); document.getElementById('fileInput').click()">Browse file</button>
+      <input type="file" id="fileInput" accept=".xlsx,.xls" style="display:none" />
+      <div class="file-count" id="fileCount"></div>
+    </div>
+
+    <div id="detectTableWrap"></div>
+
+    <div class="help-card">
+      <button class="help-toggle" id="helpToggle" onclick="toggleHelp()">
+        <span class="caret" id="helpCaret">▸</span>Expected filename format
+      </button>
+      <div class="help-body" id="helpBody" style="display:none">
+        <p>Detection is case-insensitive and keyword-based — it reads each <strong>tab name</strong> for a category plus <code>overall</code>/<code>spends</code>.</p>
+        <div class="ex">
+          Overall_Lehenga_Data&nbsp;&nbsp;→&nbsp;orders · lehenga<br>
+          Lehenga_Spends_Data&nbsp;&nbsp;&nbsp;→&nbsp;spends · lehenga<br>
+          Overall_Saree_Data&nbsp;&nbsp;&nbsp;&nbsp;→&nbsp;orders · saree
+        </div>
+      </div>
+    </div>
+
+    <div class="up-footer">
+      <button class="btn btn-primary" id="analyseBtn" disabled onclick="analyseFiles()">Confirm &amp; Analyze →</button>
+      <span class="up-note">Data stays in memory for this session only.</span>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     TAB 2 — OVERVIEW
+══════════════════════════════════════════════════════ -->
+<div class="page" id="page-overview">
+
+  <div class="page-head">
+    <h1 class="page-title">Overview</h1>
+    <span class="page-sub">Health check across all uploaded categories</span>
+  </div>
+
+  <!-- KPI Cards -->
+  <div class="kpi-grid" id="kpiGrid">
+    <div class="loading-placeholder" style="grid-column:1/-1"><span class="spinner"></span> Loading KPIs…</div>
+  </div>
+
+  <!-- Category Health -->
+  <div class="health-card">
+    <div class="health-head">
+      <span class="health-title">Category health</span>
+      <span class="health-summary" id="healthSummary"></span>
+    </div>
+    <div class="health-grid" id="healthStrip"></div>
+  </div>
+
+  <!-- Revenue trend (full width) -->
+  <div class="chart-card chart-full" id="chartRevenue">
+    <div class="loading-placeholder"><span class="spinner"></span></div>
+  </div>
+
+  <!-- Margin trend (full width) -->
+  <div class="chart-card chart-full" id="chartMargin">
+    <div class="loading-placeholder"><span class="spinner"></span></div>
+  </div>
+
+  <!-- Breakdowns — 4 across in one row -->
+  <div class="chart-grid chart-grid-4">
+    <div class="chart-card" id="chartCountry">
+      <div class="loading-placeholder"><span class="spinner"></span></div>
+    </div>
+    <div class="chart-card" id="chartVendor">
+      <div class="loading-placeholder"><span class="spinner"></span></div>
+    </div>
+    <div class="chart-card" id="chartAppSource">
+      <div class="loading-placeholder"><span class="spinner"></span></div>
+    </div>
+    <div class="chart-card" id="chartUtm">
+      <div class="loading-placeholder"><span class="spinner"></span></div>
+    </div>
+  </div>
+
+  <!-- AI Overview Card -->
+  <div class="ai-card" id="aiOverviewCard">
+    <div class="loading-placeholder"><span class="spinner"></span> Generating AI overview…</div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     TAB 3 — SINGLE DIMENSION
+══════════════════════════════════════════════════════ -->
+<div class="page" id="page-dimension">
+
+  <div class="page-head">
+    <h1 class="page-title">Single Dimension</h1>
+    <span class="page-sub">One dimension at a time · click a row to drill down</span>
+  </div>
+
+  <!-- Sub-tabs -->
+  <div class="subtabs">
+    <button class="subtab active" id="dimtab-country"     onclick="loadDimension('country')">Country</button>
+    <button class="subtab"        id="dimtab-vendor"      onclick="loadDimension('vendor')">Vendor</button>
+    <button class="subtab"        id="dimtab-subcategory" onclick="loadDimension('subcategory')">Subcategory</button>
+    <button class="subtab"        id="dimtab-app-source"  onclick="loadDimension('app-source')">App Source</button>
+    <button class="subtab"        id="dimtab-utm-source"  onclick="loadDimension('utm-source')">UTM Source</button>
+  </div>
+
+  <div class="dim-subhead">
+    <h2 class="dim-h2" id="dimTitle">Country</h2>
+    <span class="dim-stats" id="dimStats"></span>
+  </div>
+
+  <div id="dimTableWrap">
+    <div class="loading-placeholder"><span class="spinner"></span> Loading…</div>
+  </div>
+
+  <!-- AI Narrative -->
+  <div id="dimAICard"></div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     TAB 4 — CROSS DIMENSION
+══════════════════════════════════════════════════════ -->
+<div class="page" id="page-cross">
+
+  <div class="page-head">
+    <h1 class="page-title">Cross Dimension</h1>
+    <span class="page-sub">Two dimensions analyzed together</span>
+  </div>
+
+  <!-- Sub-tabs -->
+  <div class="subtabs">
+    <button class="subtab active" id="crosstab-country-vendor"      onclick="loadCross('country-vendor')">Country × Vendor</button>
+    <button class="subtab"        id="crosstab-country-subcategory" onclick="loadCross('country-subcategory')">Country × Subcategory</button>
+    <button class="subtab"        id="crosstab-country-app"         onclick="loadCross('country-app')">Country × App Source</button>
+    <button class="subtab"        id="crosstab-country-utm"         onclick="loadCross('country-utm')">Country × UTM</button>
+    <button class="subtab"        id="crosstab-vendor-subcategory"  onclick="loadCross('vendor-subcategory')">Vendor × Subcategory</button>
+    <button class="subtab"        id="crosstab-app-utm"             onclick="loadCross('app-utm')">App × UTM</button>
+  </div>
+
+  <div class="gt-card gt-cross">
+    <div class="gt-toolbar">
+      <select class="cross-filter-select" id="crossFilter1" onchange="onCrossFilter()"><option value="">All</option></select>
+      <select class="cross-filter-select" id="crossFilter2" onchange="onCrossFilter()"><option value="">All</option></select>
+      <button class="btn-reset" onclick="resetCrossFilters()">Reset</button>
+      <span class="gt-count" id="crossRowCount"></span>
+    </div>
+    <div id="crossTableWrap">
+      <div class="loading-placeholder"><span class="spinner"></span> Loading…</div>
+    </div>
+  </div>
+
+  <div id="crossAICard"></div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     TAB 5 — ACTION PLAN
+══════════════════════════════════════════════════════ -->
+<div class="page" id="page-action">
+
+  <div class="action-head">
+    <div class="page-head" style="margin-bottom:0">
+      <h1 class="page-title">AI Action Plan</h1>
+      <span class="page-sub">Prioritized, data-driven recommendations</span>
+    </div>
+    <select class="cat-select-design" id="actionCatSelect" onchange="loadActions()">
+      <option value="all">All categories</option>
+    </select>
+  </div>
+
+  <div class="action-meta" id="actionMeta"></div>
+
+  <div class="pa-head">
+    <div class="section-label" style="margin-bottom:0">Priority actions</div>
+    <div class="team-toggle" id="teamToggle" style="display:none">
+      <button class="team-btn active" data-team="all"       onclick="setTeam('all')">All</button>
+      <button class="team-btn"        data-team="marketing" onclick="setTeam('marketing')">📢 Marketing</button>
+      <button class="team-btn"        data-team="category"  onclick="setTeam('category')">🏷️ Category</button>
+    </div>
+  </div>
+  <div class="pa-grid" id="actionPriority">
+    <div class="loading-placeholder"><span class="spinner"></span> Generating plan…</div>
+  </div>
+
+  <div class="section-label" id="recsLabel" style="display:none">Dimension recommendations</div>
+  <div class="rec-grid" id="actionRecs"></div>
+
+  <div class="section-label" id="watchLabel" style="display:none">Watch out</div>
+  <div class="watch-grid" id="actionWatch"></div>
+</div>
+
+<script src="/static/js/dashboard.js"></script>
+</body>
+</html>

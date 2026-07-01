@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+pandas
+numpy
+plotly
+python-multipart
+python-dotenv
+requests
+jinja2
+aiofiles
+openpyxl

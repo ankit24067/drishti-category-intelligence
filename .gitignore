@@ -1,0 +1,15 @@
+# Environment variables (API keys — NEVER commit)
+.env
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+
+# Claude Code session files
+.claude/
+session.md
+
+# OS files
+.DS_Store
+Thumbs.db
